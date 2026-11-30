@@ -25,6 +25,7 @@ Amounts are raw (1 XNO = 10**30 raw), parsed from the quote as integers, never f
 """
 import base64
 import calendar
+import hashlib
 import importlib
 import json
 import os
@@ -170,10 +171,49 @@ def accepted_entry(doc, plan):
     return None
 
 
-def payment_header(plan, accepted, block_hash):
+_PAYMENT_ID = re.compile(r"[A-Za-z0-9_-]{16,128}")
+
+
+def v2_extras(doc, plan, payment_id=None):
+    """The x402 v2 PaymentPayload fields echoed from the offer: ({"resource"?, "extensions"?}, None), or
+    (None, words) when no well-formed payment id exists. Only adds fields; amount, payTo and payload are
+    untouched. payment-identifier (the offer's extensions entry) gets info.id: the offer's own id when it
+    names one, else the caller's payment_id (its Idempotency-Key), else one derived from the journal key, so
+    a resend of the same quote, after a restart too, carries the same id. Any other extension is not echoed."""
+    if not isinstance(doc, dict) or (plan.get("x402Version") or 2) == 1:
+        return {}, None
+    out = {}
+    if isinstance(doc.get("resource"), dict):
+        out["resource"] = doc["resource"]
+    ext = doc.get("extensions")
+    ident = ext.get("payment-identifier") if isinstance(ext, dict) else None
+    if isinstance(ident, dict):
+        info = ident.get("info") if isinstance(ident.get("info"), dict) else {}
+        pid = info.get("id")
+        if pid is None:
+            pid = payment_id
+        if pid is None:
+            pid = "pay_" + hashlib.sha256(plan["journal_key"].encode("utf-8")).hexdigest()[:32]
+        if not isinstance(pid, str) or not _PAYMENT_ID.fullmatch(pid):
+            return None, "payment-identifier id %r is not 16-128 of A-Z a-z 0-9 _ -" % (pid,)
+        out["extensions"] = {"payment-identifier": dict(ident, info=dict(info, id=pid))}
+    return out, None
+
+
+def _envelope(version, accepted, payload, extras):
+    doc = {"x402Version": version}
+    if "resource" in (extras or {}):
+        doc["resource"] = extras["resource"]
+    doc["accepted"] = accepted
+    doc["payload"] = payload
+    if "extensions" in (extras or {}):
+        doc["extensions"] = extras["extensions"]
+    return doc
+
+
+def payment_header(plan, accepted, block_hash, extras=None):
     version = plan.get("x402Version") or 2
-    doc = {"x402Version": version, "accepted": accepted,
-           "payload": {"orderId": plan["orderId"], "blockHash": block_hash}}
+    doc = _envelope(version, accepted, {"orderId": plan["orderId"], "blockHash": block_hash}, extras)
     if version == 1:
         doc = {"x402Version": 1, "scheme": accepted.get("scheme"), "network": accepted.get("network"),
                "payload": doc["payload"]}
@@ -228,7 +268,7 @@ def check_send_block(block, pay_to):
         return None, "block fields do not encode: %s" % e
 
 
-def _settle_exact(plan, headers, body, url, block_signer, journal):
+def _settle_exact(plan, headers, body, url, block_signer, journal, extras=None):
     """A plain exact accept (x402nano/exact): the payer signs a send block and does NOT publish it; the
     block goes to the seller inside this one request and the seller's facilitator publishes it (it refuses a
     block that is already confirmed), so the block is spent on this request only."""
@@ -248,7 +288,7 @@ def _settle_exact(plan, headers, body, url, block_signer, journal):
     journal.write({"key": key, "state": "signed", "amount_raw": plan["amount_raw"], "orderId": None,
                    "blockHash": block_hash})
     version = plan.get("x402Version") or 2
-    doc = {"x402Version": version, "accepted": accepted, "payload": {"block": block}}
+    doc = _envelope(version, accepted, {"block": block}, extras)
     if version == 1:
         doc = {"x402Version": 1, "scheme": accepted.get("scheme"), "network": accepted.get("network"),
                "payload": doc["payload"]}
@@ -257,7 +297,8 @@ def _settle_exact(plan, headers, body, url, block_signer, journal):
     return {"ok": True, "header": (name, value), "plan": plan, "blockHash": block_hash}
 
 
-def settle_402(headers, body, url, signer, journal, cap_raw, budget_raw, allow_unbound=False, block_signer=None):
+def settle_402(headers, body, url, signer, journal, cap_raw, budget_raw, allow_unbound=False, block_signer=None,
+               payment_id=None):
     """One 402 -> a paid proof header, or a named refusal. Shared by this middleware and nano_fetch.
 
     headers: {str: str}; journal: a Journal. Returns {"ok": True, "header": (name, value), "plan": plan,
@@ -294,8 +335,12 @@ def settle_402(headers, body, url, signer, journal, cap_raw, budget_raw, allow_u
     if spent + amount > int(budget_raw):
         return {"ok": False, "error": "over_budget", "detail": "%d raw spent + %d > budget %d raw"
                 % (spent, amount, int(budget_raw))}
+    # before the intent line and the signer: a malformed payment id refuses with nothing journalled or signed
+    extras, why = v2_extras(_quote_doc(headers, body), plan, payment_id)
+    if extras is None:
+        return {"ok": False, "error": "bad_payment_id", "detail": why}
     if exact:
-        return _settle_exact(plan, headers, body, url, block_signer, journal)
+        return _settle_exact(plan, headers, body, url, block_signer, journal, extras)
     accepted = None
     if dialect == "rep-binding":
         accepted = accepted_entry(_quote_doc(headers, body), plan)
@@ -316,7 +361,7 @@ def settle_402(headers, body, url, signer, journal, cap_raw, budget_raw, allow_u
     if dialect == "send-hash":
         header = (plan["proof"]["header"], block_hash)
     else:
-        header = payment_header(plan, accepted, block_hash)
+        header = payment_header(plan, accepted, block_hash, extras)
     return {"ok": True, "header": header, "plan": plan, "blockHash": block_hash}
 
 

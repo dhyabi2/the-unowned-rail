@@ -47,6 +47,8 @@ published send, a plain exact accept with --block-signer as payload {block}. xmc
 (verify.ts:284-292, fixtures/xmcp-loop.json L4-L6). xmcp's v1 offer names its network "nano"; that one name is
 read as nano:mainnet only when the accept carries xmcp's own extra {name: XNO, decimals: 30}, and the payment
 sent back keeps the seller's own name. Redirects are not followed in MCP mode, so the payment reaches SERVER only.
+A paid call answered "Nano block is not confirmed" (or "Block not found") is resent with the SAME payment after
+0.5, 1, 2, 4 and 8 s, never re-planned or re-signed; still unconfirmed after that is exit 4, paid_unconfirmed.
 
     python3 fetch.py URL [--signer mywallet.sign] [--journal pay.jsonl]
         [--cap-raw N] [--budget-raw N] [--allow-unbound] [--block-signer mywallet.sign_block]
@@ -146,6 +148,15 @@ def _pay_invoice(quote, url, plan, invoice_body, signer, journal, cap_raw, budge
     return Result(status, rh, body, paid=paid, refusal=refusal)
 
 
+def _header(headers, name):
+    """The caller's own request header `name` (any case), or None. Idempotency-Key becomes the x402
+    payment-identifier id when the offer asks for one and names none itself."""
+    for k, v in (headers or {}).items():
+        if k.lower() == name.lower():
+            return v
+    return None
+
+
 def fetch(url, signer=None, journal_path=None, cap_raw=DEFAULT_CAP_RAW, budget_raw=None, method="GET",
           headers=None, data=None, timeout=30, allow_unbound=False, opener=None, block_signer=None,
           invoice_body=None, now=time.time, sleep=time.sleep):
@@ -162,7 +173,8 @@ def fetch(url, signer=None, journal_path=None, cap_raw=DEFAULT_CAP_RAW, budget_r
     budget_raw = int(budget_raw) if budget_raw is not None else 10 * int(cap_raw)
     journal = Journal(journal_path)
     r = settle_402(rh, body, url, signer, journal, cap_raw, budget_raw,
-                   allow_unbound=allow_unbound, block_signer=block_signer)
+                   allow_unbound=allow_unbound, block_signer=block_signer,
+                   payment_id=_header(headers, "Idempotency-Key"))
     if not r["ok"] and r["error"] == "invoice_flow" and invoice_body is not None and signer is not None:
         return _pay_invoice((status, rh, body), url, r["plan"], invoice_body, signer, journal, cap_raw,
                             budget_raw, timeout, opener, now, sleep)
@@ -296,8 +308,21 @@ def _mcp_payment(header_value, pr, mapped, seen):
     return doc
 
 
+# xmcp#821 follow-up: a wallet can return the hash before the node confirms. xmcp then answers the paid call with a
+# 402 whose error is one of these; the payer resends the same payment with this bounded backoff (15.5 s in total)
+# and never plans or signs again. Any other 402 after paying stays "paid_retry_402".
+MCP_UNCONFIRMED_RESEND_S = (0.5, 1, 2, 4, 8)
+MCP_UNCONFIRMED_ERRORS = ("nano block is not confirmed", "nano rpc error: block not found")
+
+
+def _unconfirmed(msg):
+    pr, _where = mcp_payment_required(msg)
+    err = str((pr or {}).get("error") or "").strip().lower()
+    return any(err.startswith(e) for e in MCP_UNCONFIRMED_ERRORS)
+
+
 def mcp_call(server, tool, arguments=None, signer=None, journal_path=None, cap_raw=DEFAULT_CAP_RAW,
-             budget_raw=None, headers=None, timeout=30, opener=None, block_signer=None):
+             budget_raw=None, headers=None, timeout=30, opener=None, block_signer=None, sleep=time.sleep):
     """Call one MCP tool; pay one Nano PaymentRequired when a signer (or block_signer) and journal are given."""
     s = McpSession(server, headers=headers, timeout=timeout, opener=opener)
     status, rh, body, msg = s.request("initialize", {
@@ -325,12 +350,22 @@ def mcp_call(server, tool, arguments=None, signer=None, journal_path=None, cap_r
     plan = r["plan"]
     paid = {"orderId": plan.get("orderId"), "blockHash": r["blockHash"], "amount_raw": plan["amount_raw"],
             "header": "_meta[%s]" % MCP_PAYMENT_META}
-    status, rh, body, msg = s.request("tools/call", dict(params, _meta={MCP_PAYMENT_META: payment}))
-    res = McpResult(status, rh, body, message=msg, paid=paid,
-                    settlement=mcp_settlement(msg) if msg is not None else None)
-    if res.payment_required:
-        res.refusal = ("paid_retry_402", "the paid tools/call asked for payment again; not paying twice")
-    return res
+    paid_params = dict(params, _meta={MCP_PAYMENT_META: payment})
+    waits = list(MCP_UNCONFIRMED_RESEND_S)
+    while True:
+        status, rh, body, msg = s.request("tools/call", paid_params)
+        res = McpResult(status, rh, body, message=msg, paid=paid,
+                        settlement=mcp_settlement(msg) if msg is not None else None)
+        if not res.payment_required:
+            return res
+        if not _unconfirmed(msg):
+            res.refusal = ("paid_retry_402", "the paid tools/call asked for payment again; not paying twice")
+            return res
+        if not waits:
+            res.refusal = ("paid_unconfirmed", "the seller still reads the send as unconfirmed after %d resends; "
+                           "the same payment may be resent later, never a second one" % len(MCP_UNCONFIRMED_RESEND_S))
+            return res
+        sleep(waits.pop(0))    # the SAME _meta again (same block, same orderId); nothing is planned or signed
 
 
 def _mcp_exit(r):
