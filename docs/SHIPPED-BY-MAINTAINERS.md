@@ -1,0 +1,29 @@
+# Nano code that maintainers wrote themselves, after merging ours
+
+We merged Nano (XNO) payment code into other people's projects ([MERGED-UPSTREAM.md](MERGED-UPSTREAM.md)). This page
+lists the projects where a maintainer then wrote Nano code of their own, with nobody from this project asking for it.
+Every row names a commit that **we did not write**: the author is never `dhyabi2`.
+
+Measured **2026-12-01**. Each commit was read from a public clone of the repository (`git show -s --format='%H %an %ad'`
+and `git show` for the Nano lines). Each release was read from the registry named in the row (NuGet flatcontainer,
+npm registry, PyPI JSON, proxy.golang.org) or with `git tag --contains <commit>`. Nothing was installed or run.
+
+| Repository (our pull request) | Maintainer's commit | Author, date | What it does | Shipped in |
+|---|---|---|---|---|
+| [michielpost/x402-dotnet](https://github.com/michielpost/x402-dotnet) (#20, #24, #27) | [`659d884`](https://github.com/michielpost/x402-dotnet/commit/659d884508fc48a62336390de6a48824b891fef5), [`d88b0e7`](https://github.com/michielpost/x402-dotnet/commit/d88b0e77e5d65b65b5b897e754c00bd12a1090e8), [`4375ecc`](https://github.com/michielpost/x402-dotnet/commit/4375ecc2742fe1324721cf860b867ea792693781) | Michiel Post, 2026-11-03 / 11-11 / 11-21 | Versions the Nano client (0.0.2, then 0.0.3) and moves the Nano client and facilitator projects to .NET 11 with the rest of the library. Upkeep, not new Nano features. | [x402.Client.Nano 0.0.3 on NuGet](https://www.nuget.org/packages/x402.Client.Nano/0.0.3) |
+| [nymrel/open-ucp](https://github.com/nymrel/open-ucp) (#14) | [`1354ddc`](https://github.com/nymrel/open-ucp/commit/1354ddc377f04448974a3814de0bc2fac0283ab4) (#17), plus 7 commits before it, from [`9d50654`](https://github.com/nymrel/open-ucp/commit/9d506543cf76e32df1cf746cf2e792679b954062) to [`6418235`](https://github.com/nymrel/open-ucp/commit/6418235d69b3d8f85efdde9a88000432ce9d2136) | JalenBuildsHub, 2026-10-18 | Order-bound Nano settlement with fail-closed merchant routing. Adds a Python Nano module (`python/open_ucp/nano.py`), a TypeScript one (`src/core/nano.ts`) and their tests. The merge of #17 adds 2,423 lines in 19 files over the main branch, which already held our #14. | in no release (no git tag; not on npm or PyPI) |
+| [gosuda/x402-facilitator](https://github.com/gosuda/x402-facilitator) (#64, #71) | [`7c523e6`](https://github.com/gosuda/x402-facilitator/commit/7c523e6478da6c6f213d96b34bdba94cb89801ba) (#73) | gormes-agent[bot], 2026-11-14 | Fixes a loss of the last record in the Nano claim store (a reopened store forgot that block). Adds `scheme/nano/amount.go` (XNO to raw) and a Nano paywall option set, `resource/paywall/nano.go`. The commit names only the bot. We have not read who opened or merged #73. | in no release (newest tag v0.0.5, 2026-09-18, is older; proxy.golang.org @latest = v0.0.5) |
+| [profullstack/coinpayportal](https://github.com/profullstack/coinpayportal) (#429) | [`3597742`](https://github.com/profullstack/coinpayportal/commit/359774208e20c8a7f572c4c67e6e1a3c3cc5cd09) (#605) | Anthony Ettinger, 2026-11-26 | Our merge keyed Nano replays on the block hash. This commit applies that payment-id replay key to every rail; its comment says the old key was a nonce "on every rail but Nano". | the hosted service at coinpayportal.com (`private: true`, deployed from main). The SDK on npm, [@profullstack/coinpay 0.30.0](https://www.npmjs.com/package/@profullstack/coinpay/v/0.30.0), predates it. |
+| [ninemindai/agentback](https://github.com/ninemindai/agentback) (#77) | [`72b34c1`](https://github.com/ninemindai/agentback/commit/72b34c19d72ba6d042ac5a3d95827d69935b8f2e) | Raymond Feng, 2026-10-15 | Fails at boot when the replay store's retention is shorter than the Nano window. Refuses payloads that are not v1 `exact`. Edits `packages/payments/src/nano.ts` and its tests. | in no release (no tag contains it; npm @agentback/payments latest 0.13.0 predates it) |
+| [Feeless402/feeless402](https://github.com/Feeless402/feeless402) (#4) | [`34d4db8`](https://github.com/Feeless402/feeless402/commit/34d4db8f939b1b175cf479de4dd2f0dc0fbe3cb3) | Feeless402, 2026-10-03 | Our `nano_pay/receipt.py` verifier now raises `Unreachable` when no node answers, instead of reading it as "not paid". The payment journal fails closed. | tags v0.2.12, v0.2.13; [feeless402 0.2.13 on PyPI](https://pypi.org/project/feeless402/0.2.13/) |
+| [gosuda/portal-tunnel](https://github.com/gosuda/portal-tunnel) (#688, #779) | [`dab8657`](https://github.com/gosuda/portal-tunnel/commit/dab86572b90bed7140e3d1e1c963aeb649ab93b6) (#742), [`8456a57`](https://github.com/gosuda/portal-tunnel/commit/8456a57ab4d7fbb7801b85112c29fa886cbe7e58) (#836) | gosunuts, 2026-11-15 / 11-22 | Refuses Nano payment gates on HTTP replicas, because "payment proof consumption is local to each gateway". Adds `TestReplicaRejectsPaidNanoRoutes`. | tag v2.8.0; proxy.golang.org `github.com/gosuda/portal-tunnel/v2` @latest = v2.8.0 |
+
+**7 repositories.** In 5 of them the maintainer wrote new Nano logic: open-ucp, x402-facilitator, coinpayportal,
+agentback and Feeless402. In the other 2 the maintainer kept our Nano code working inside their own work: x402-dotnet
+(versions and framework upgrade) and portal-tunnel (a guard on our route). In 4 of the 7, the maintainer's Nano commit
+ships in a release they cut: x402-dotnet, coinpayportal (by deploy), Feeless402 and portal-tunnel.
+
+Not on this page: repositories that merged our Nano code where no maintainer has written Nano code since. Some ship our
+code unchanged in their releases, for example profullstack/x402-gateway (npm 0.18.0 to 0.20.0) and
+basementstudio/xmcp (@xmcp-dev/x402 1.1.0 to 1.4.0). Pages that only list us are left out too. Those are counted in
+[MERGED-UPSTREAM.md](MERGED-UPSTREAM.md).
