@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/schema.json",
+  "$id": "https://dhyabi2.github.io/ucp/nano-handler/schema.json",
   "title": "Nano Payment Handler Schema",
   "description": "Schema for the io.github.dhyabi2.nano payment handler: payment by one confirmed Nano send block, network nano:mainnet, exact amount.",
   "name": "io.github.dhyabi2.nano",

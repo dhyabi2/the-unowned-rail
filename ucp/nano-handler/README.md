@@ -83,7 +83,7 @@ Businesses advertise support for this handler in their UCP profile's `payment_ha
 
 #### Handler Schema
 
-**Schema URL:** `https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/schema.json`
+**Schema URL:** `https://dhyabi2.github.io/ucp/nano-handler/schema.json`
 
 | Config Variant    | Context            | Purpose                                                     |
 | :---------------- | :----------------- | :---------------------------------------------------------- |
@@ -123,8 +123,8 @@ The business config fields are repeated in the response config.
         {
           "id": "nano_mainnet_1",
           "version": "2026-11-20",
-          "spec": "https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/README.md",
-          "schema": "https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/schema.json",
+          "spec": "https://dhyabi2.github.io/ucp/nano-handler/README.md",
+          "schema": "https://dhyabi2.github.io/ucp/nano-handler/schema.json",
           "available_instruments": [{ "type": "nano_block" }],
           "config": {
             "network": "nano:mainnet",
@@ -207,8 +207,8 @@ Platforms advertise support by listing `io.github.dhyabi2.nano` in their profile
         {
           "id": "nano_mainnet_1",
           "version": "2026-11-20",
-          "spec": "https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/README.md",
-          "schema": "https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/schema.json",
+          "spec": "https://dhyabi2.github.io/ucp/nano-handler/README.md",
+          "schema": "https://dhyabi2.github.io/ucp/nano-handler/schema.json",
           "available_instruments": [{ "type": "nano_block" }],
           "config": {}
         }
@@ -293,6 +293,6 @@ python3 -m unittest discover -s tests -v
 
 ## References
 
-* **Handler Spec:** `https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/README.md`
-* **Handler Schema:** `https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/schema.json`
+* **Handler Spec:** `https://dhyabi2.github.io/ucp/nano-handler/README.md`
+* **Handler Schema:** `https://dhyabi2.github.io/ucp/nano-handler/schema.json`
 * **Nano RPC `blocks_info`:** `https://docs.nano.org/commands/rpc-protocol/#blocks_info`

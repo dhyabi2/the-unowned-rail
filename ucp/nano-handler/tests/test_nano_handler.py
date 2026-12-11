@@ -23,7 +23,7 @@ import verify  # noqa: E402
 
 FIX = os.path.join(HERE, "fixtures")
 UCP_PIN = os.path.join(HERE, "ucp-1be6f77")
-OWN_BASE = "https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/"
+OWN_BASE = "https://dhyabi2.github.io/ucp/nano-handler/"
 
 
 def load(name):
@@ -383,3 +383,39 @@ class Quotes(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AuthorityBinding(unittest.TestCase):
+    """UCP overview 'Authority Binding': a platform MUST reject a handler whose schema URL host, labels reversed,
+    is not the handler name or a label-aligned prefix of it. A raw.githubusercontent.com URL fails for
+    io.github.dhyabi2.nano, so every schema URL we publish is checked here."""
+
+    @staticmethod
+    def bound(name, url):
+        from urllib.parse import urlsplit
+        u = urlsplit(url)
+        if u.scheme != "https" or u.username or not u.hostname or u.hostname.count(".") < 1:
+            return False
+        prefix = ".".join(reversed(u.hostname.lower().rstrip(".").split(".")))
+        return name == prefix or name.startswith(prefix + ".")
+
+    def test_rule_examples(self):
+        self.assertTrue(self.bound("com.example.pay", "https://pay.example.com/s.json"))
+        self.assertFalse(self.bound("com.examplecorp.pay", "https://example.com/s.json"))
+        self.assertFalse(self.bound(verify.HANDLER_NAME, "https://raw.githubusercontent.com/dhyabi2/x/s.json"))
+
+    def test_declared_schema_is_bound(self):
+        self.assertTrue(self.bound(verify.HANDLER_NAME, DECLARATION["schema"]))
+
+    def test_every_schema_id_is_bound(self):
+        for f in ("schema.json", "instrument.json", "credential.json"):
+            with open(os.path.join(HANDLER_DIR, f)) as fh:
+                self.assertTrue(self.bound(verify.HANDLER_NAME, json.load(fh)["$id"]), f)
+
+    def test_readme_schema_urls_are_bound(self):
+        import re
+        with open(os.path.join(HANDLER_DIR, "README.md")) as fh:
+            urls = re.findall(r'"schema": "([^"]+)"', fh.read())
+        self.assertTrue(urls)
+        for u in urls:
+            self.assertTrue(self.bound(verify.HANDLER_NAME, u), u)

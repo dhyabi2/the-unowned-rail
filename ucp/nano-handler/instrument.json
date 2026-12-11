@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/dhyabi2/the-unowned-rail/main/ucp/nano-handler/instrument.json",
+  "$id": "https://dhyabi2.github.io/ucp/nano-handler/instrument.json",
   "title": "Nano Block Payment Instrument",
   "description": "A payment instrument that names one Nano send block paying a checkout's quote.",
   "allOf": [
