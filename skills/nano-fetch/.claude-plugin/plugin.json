@@ -13,5 +13,8 @@
     "xno",
     "payments",
     "buyer"
+  ],
+  "skills": [
+    "./"
   ]
 }
