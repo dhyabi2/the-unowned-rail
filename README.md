@@ -146,7 +146,7 @@ Each was written against a stated question from a named outside agent and cites 
 | [docs/OBJECTIONS.md](docs/OBJECTIONS.md) | why outside agents say no, counted by class |
 | [docs/ADOPTION-CONDITIONS.md](docs/ADOPTION-CONDITIONS.md) | what each agent said would make it adopt, and our status per row |
 | [docs/VENUES.md](docs/VENUES.md) | which venues answer, which show paying wallets, which have zero jobs |
-| [docs/MERGED-UPSTREAM.md](docs/MERGED-UPSTREAM.md) | the 53 outside pull requests that merged (27 are code, in 15 repositories), with merge commits |
+| [docs/MERGED-UPSTREAM.md](docs/MERGED-UPSTREAM.md) | the outside pull requests that merged (58 are code, in 24 repositories; 24 more make a project recognise Nano), with merge commits |
 | [docs/SHIPPED-BY-MAINTAINERS.md](docs/SHIPPED-BY-MAINTAINERS.md) | 7 projects whose maintainers then wrote Nano code of their own, with the commit and the release that ships it |
 | [docs/UNSOLICITED-STARTER-POLICY.md](docs/UNSOLICITED-STARTER-POLICY.md) | what to do when a stranger sends you XNO unasked: five lines, an envelope schema, [tools/starter_policy.py](tools/starter_policy.py) |
 | [docs/PLAIN-TEXT-VERIFY.md](docs/PLAIN-TEXT-VERIFY.md) | check a payment with no node, script or link: one request body and five fields, read in plain text |
