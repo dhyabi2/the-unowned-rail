@@ -83,12 +83,17 @@ def load_signer(spec):
 
 
 class Journal:
-    """Append-only JSON-lines journal. Keys of every line (intent or paid) are replays; it is read once at
-    start, so a restarted crawl refuses every order the earlier process handed to its signer."""
+    """Append-only JSON-lines journal. Keys of every line (intent or paid) are replays; it is read at
+    start, so a restarted crawl refuses every order the earlier process handed to its signer, and read again
+    under a file lock before each intent line (reserve), so two processes sharing it cannot both pass."""
 
     def __init__(self, path):
         self.path = path
+        self._load()
+
+    def _load(self):
         self.entries = {}  # journal_key -> {"state", "amount_raw", "blockHash"?}
+        path = self.path
         if os.path.exists(path):
             with open(path, "r", encoding="utf-8") as f:
                 for n, line in enumerate(f, 1):
@@ -125,6 +130,56 @@ class Journal:
         prev = self.entries.get(row["key"], {})
         prev.update(row)
         self.entries[row["key"]] = prev
+
+    def reserve(self, row, budget_raw):
+        """Write an intent line only if, in the journal file as it is NOW, the key is new and the budget holds.
+
+        Two processes sharing one journal (two WebFetch hooks at once, two crawls) each read the file when
+        they started, so each would pass the replay and budget checks against a stale copy and both would pay.
+        Under an exclusive lock on <journal>.lock the file is read again, checked and appended to; the lock is
+        released before the signer runs. Returns None when the intent is written, else (error, detail)."""
+        with _file_lock(self.path + ".lock"):
+            self._load()
+            key = row["key"]
+            if key in self.entries:
+                return "replayed", "this order is already in the journal: %s" % key
+            spent, amount = self.spent_raw(), int(row["amount_raw"])
+            if budget_raw is not None and spent + amount > int(budget_raw):
+                return "over_budget", "%d raw spent + %d > budget %d raw" % (spent, amount, int(budget_raw))
+            self.write(row)
+        return None
+
+
+class _file_lock:
+    """Exclusive advisory lock on a side file (fcntl on POSIX, msvcrt on Windows)."""
+
+    def __init__(self, path):
+        self.path = path
+        self.f = None
+
+    def __enter__(self):
+        self.f = open(self.path, "a+b")
+        try:
+            import fcntl
+            fcntl.flock(self.f.fileno(), fcntl.LOCK_EX)
+        except ImportError:
+            import msvcrt
+            self.f.seek(0)
+            msvcrt.locking(self.f.fileno(), msvcrt.LK_LOCK, 1)
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            try:
+                import fcntl
+                fcntl.flock(self.f.fileno(), fcntl.LOCK_UN)
+            except ImportError:
+                import msvcrt
+                self.f.seek(0)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+        finally:
+            self.f.close()
+        return False
 
 
 def _quote_doc(headers, body):
@@ -268,7 +323,7 @@ def check_send_block(block, pay_to):
         return None, "block fields do not encode: %s" % e
 
 
-def _settle_exact(plan, headers, body, url, block_signer, journal, extras=None):
+def _settle_exact(plan, headers, body, url, block_signer, journal, extras=None, budget_raw=None):
     """A plain exact accept (x402nano/exact): the payer signs a send block and does NOT publish it; the
     block goes to the seller inside this one request and the seller's facilitator publishes it (it refuses a
     block that is already confirmed), so the block is spent on this request only."""
@@ -276,8 +331,10 @@ def _settle_exact(plan, headers, body, url, block_signer, journal, extras=None):
     if accepted is None:
         return {"ok": False, "error": "no_accepted", "detail": "the planned accept was not found again"}
     key = plan["journal_key"]
-    journal.write({"key": key, "state": "intent", "amount_raw": plan["amount_raw"], "orderId": None,
-                   "url": url})
+    refused = journal.reserve({"key": key, "state": "intent", "amount_raw": plan["amount_raw"], "orderId": None,
+                               "url": url}, budget_raw)
+    if refused:
+        return {"ok": False, "error": refused[0], "detail": refused[1]}
     order = {"network": plan["network"], "payTo": plan["payTo"], "amount_raw": plan["amount_raw"],
              "work_threshold": plan.get("work_threshold")}
     block = block_signer(dict(order))
@@ -340,15 +397,17 @@ def settle_402(headers, body, url, signer, journal, cap_raw, budget_raw, allow_u
     if extras is None:
         return {"ok": False, "error": "bad_payment_id", "detail": why}
     if exact:
-        return _settle_exact(plan, headers, body, url, block_signer, journal, extras)
+        return _settle_exact(plan, headers, body, url, block_signer, journal, extras, budget_raw=budget_raw)
     accepted = None
     if dialect == "rep-binding":
         accepted = accepted_entry(_quote_doc(headers, body), plan)
         if accepted is None:
             return {"ok": False, "error": "no_accepted", "detail": "the planned accept was not found again"}
     key = plan["journal_key"]
-    journal.write({"key": key, "state": "intent", "amount_raw": plan["amount_raw"],
-                   "orderId": plan.get("orderId"), "url": url})
+    refused = journal.reserve({"key": key, "state": "intent", "amount_raw": plan["amount_raw"],
+                               "orderId": plan.get("orderId"), "url": url}, budget_raw)
+    if refused:
+        return {"ok": False, "error": refused[0], "detail": refused[1]}
     order = {"network": plan["network"], "payTo": plan["payTo"], "amount_raw": plan["amount_raw"],
              "representative": plan.get("representative"), "orderId": plan.get("orderId")}
     block_hash = signer(dict(order))
@@ -424,8 +483,10 @@ def settle_invoice(plan, invoice, url, signer, journal, cap_raw, budget_raw, now
     if spent + int(price) > int(budget_raw):
         return {"ok": False, "error": "over_budget", "detail": "%d raw spent + %s > budget %d raw"
                 % (spent, price, int(budget_raw))}
-    journal.write({"key": key, "state": "intent", "amount_raw": price, "orderId": inv_id,
-                   "invoice_token": token, "url": url})
+    refused = journal.reserve({"key": key, "state": "intent", "amount_raw": price, "orderId": inv_id,
+                               "invoice_token": token, "url": url}, budget_raw)
+    if refused:
+        return {"ok": False, "error": refused[0], "detail": refused[1]}
     block_hash = signer({"network": "nano:mainnet", "payTo": plan["payTo"], "amount_raw": price,
                          "representative": None, "orderId": inv_id})
     if not isinstance(block_hash, str) or not _HEX64.fullmatch(block_hash):
